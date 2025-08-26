@@ -1,0 +1,142 @@
+.session-inbox {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.inbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  border-bottom: 1px solid #3c3c3c;
+}
+
+.inbox-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.session-count {
+  background: #007acc;
+  color: white;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+
+.session-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.session-item {
+  padding: 12px 16px;
+  border-bottom: 1px solid #3c3c3c;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.session-item:hover {
+  background: #2a2d2e;
+}
+
+.session-item.selected {
+  background: #094771;
+}
+
+.session-item.unread {
+  border-left: 3px solid #007acc;
+}
+
+.session-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.session-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unread-badge {
+  background: #007acc;
+  color: white;
+  padding: 2px 6px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.session-item-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #808080;
+  margin-bottom: 4px;
+}
+
+.project-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+
+.session-item-status {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  color: #808080;
+}
+
+.status-indicator.active {
+  color: #4ec9b0;
+}
+
+.host-name {
+  opacity: 0.7;
+}
+
+.empty-inbox {
+  padding: 32px 16px;
+  text-align: center;
+  color: #808080;
+}
+
+.empty-inbox p {
+  margin: 0 0 8px 0;
+}
+
+.empty-inbox small {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.inbox-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 12px;
+}
+
+.spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #3c3c3c;
+  border-top-color: #007acc;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
