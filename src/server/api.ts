@@ -267,6 +267,11 @@ app.post('/api/sessions/:sessionId/fork', async (req, res) => {
     const result = await runner.startNewConversation(prompt, { cwd });
     console.log(`[FORK] newSessionId=${result.sessionId} outputLen=${(result.output||'').length}`);
 
+    // Broadcast that sessions have been updated so UI refreshes
+    parser.getAllSessions().then(sessions => {
+      broadcastUpdate('sessions_updated', { sessions });
+    });
+
     res.json({ success: true, newSessionId: result.sessionId });
   } catch (error: any) {
     console.error('[FORK] Error:', error?.message || error);
@@ -281,6 +286,12 @@ app.post('/api/sessions', async (req, res) => {
     const cwd = projectDir && fs.existsSync(projectDir) ? projectDir : process.cwd();
     const prompt = initialPrompt || 'New managed session: briefly introduce yourself and wait for further instructions.';
     const result = await runner.startNewConversation(prompt, { cwd });
+    
+    // Broadcast that sessions have been updated so UI refreshes
+    parser.getAllSessions().then(sessions => {
+      broadcastUpdate('sessions_updated', { sessions });
+    });
+    
     res.json({ success: true, newSessionId: result.sessionId });
   } catch (error: any) {
     console.error('Error creating session:', error);

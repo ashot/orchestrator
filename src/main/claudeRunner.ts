@@ -1,7 +1,8 @@
-import { exec } from 'child_process';
+import { exec, spawn, execSync, execFile } from 'child_process';
 import { promisify } from 'util';
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export type PermissionMode = 'acceptEdits' | 'bypassPermissions';
 
@@ -61,7 +62,7 @@ export class ClaudeRunner {
       args.push('--resume', sessionId);
     }
 
-    args.push('-p', prompt);
+    args.push('-p', prompt); // Use -p flag for prompt
 
     if (options?.systemPrompt) {
       args.push('--append-system-prompt', options.systemPrompt);
@@ -75,34 +76,70 @@ export class ClaudeRunner {
   }
 
   private async executeClaude(args: string[], options?: ClaudeOptions): Promise<ConversationResult> {
-    const cmd = `claude ${args.map(escapeArg).join(' ')}`;
-    let stdout: string;
-    try {
-      const res = await execAsync(cmd, {
+    // Use full path to claude CLI to ensure it's found
+    const claudePath = '/Users/ashot/.bun/bin/claude';
+    console.log(`[CLAUDE_RUNNER] Executing: ${claudePath} with args:`, args);
+    console.log(`[CLAUDE_RUNNER] Working directory: ${options?.cwd || 'default'}`);
+    
+    return new Promise((resolve, reject) => {
+      const child = spawn(claudePath, args, {
         cwd: options?.cwd,
-        maxBuffer: 20 * 1024 * 1024,
-        timeout: 5 * 60 * 1000,
         env: {
           ...process.env,
           TERM: 'dumb',
           FORCE_COLOR: '0',
+          PATH: process.env.PATH + ':/Users/ashot/.bun/bin',
           ...(options?.env || {}),
         },
+        stdio: ['pipe', 'pipe', 'pipe'],
       });
-      stdout = res.stdout;
-    } catch (err: any) {
-      const out = err?.stdout ?? '';
-      const errout = err?.stderr ?? '';
-      const code = err?.code;
-      const killed = err?.killed;
-      throw new Error(`Claude command failed (code=${code}, killed=${killed}). STDOUT: ${truncate(out)} STDERR: ${truncate(errout)}`);
-    }
 
-    const messages = parseStreamJson(stdout);
-    const sessionId = extractSessionId(messages) || 'unknown';
-    const output = extractBestOutput(messages) || '';
+      // CRITICAL: Close stdin immediately - claude CLI waits for stdin otherwise
+      child.stdin.end();
 
-    return { sessionId, output, rawOutput: stdout };
+      let stdout = '';
+      let stderr = '';
+
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk.toString();
+      });
+
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString();
+      });
+
+      child.on('close', (code) => {
+        if (code !== 0) {
+          console.error(`[CLAUDE_RUNNER] Command failed with code ${code}`);
+          console.error(`[CLAUDE_RUNNER] STDERR:`, stderr);
+          reject(new Error(`Claude command failed with code ${code}. STDERR: ${stderr}`));
+          return;
+        }
+
+        console.log(`[CLAUDE_RUNNER] Command succeeded, stdout length: ${stdout.length}`);
+        
+        const messages = parseStreamJson(stdout);
+        const sessionId = extractSessionId(messages) || 'unknown';
+        const output = extractBestOutput(messages) || '';
+        console.log(`[CLAUDE_RUNNER] Extracted sessionId: ${sessionId}`);
+        
+        resolve({ sessionId, output, rawOutput: stdout });
+      });
+
+      child.on('error', (err) => {
+        console.error(`[CLAUDE_RUNNER] Spawn error:`, err);
+        reject(err);
+      });
+
+      // Add timeout just in case
+      setTimeout(() => {
+        if (!child.killed) {
+          console.log(`[CLAUDE_RUNNER] Timeout reached, killing process`);
+          child.kill();
+          reject(new Error('Claude command timed out after 60 seconds'));
+        }
+      }, 60000);
+    });
   }
 }
 

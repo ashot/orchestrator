@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "server": "bun run src/server/api.ts",
     "server:dev": "bun --watch src/server/api.ts",
-    "test:cli": "bun test-claude-cli.ts"
+    "test:cli": "bun test-claude-cli.ts",
+    "test:echo": "node scripts/bash-echo.mjs"
   },
   "keywords": [],
   "author": "",
