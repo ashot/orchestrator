@@ -89,14 +89,9 @@ const mockOperations: Record<string, FileOperation[]> = {
 
 // API abstraction layer
 class API {
-  private isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
   private apiUrl = 'http://localhost:3001';
 
   async getSessions(): Promise<Session[]> {
-    if (this.isElectron) {
-      return window.electronAPI.getSessions();
-    }
-    
     // Try to fetch from local API server first
     try {
       const response = await fetch(`${this.apiUrl}/api/sessions`);
@@ -115,10 +110,6 @@ class API {
   }
 
   async getSessionEvents(sessionId: string): Promise<SessionEvent[]> {
-    if (this.isElectron) {
-      return window.electronAPI.getSessionEvents(sessionId);
-    }
-    
     // Try to fetch from local API server first
     try {
       const response = await fetch(`${this.apiUrl}/api/sessions/${sessionId}/events`);
@@ -136,16 +127,19 @@ class API {
   }
 
   async getSessionOperations(sessionId: string): Promise<FileOperation[]> {
-    if (this.isElectron) {
-      return window.electronAPI.getSessionOperations(sessionId);
+    try {
+      const response = await fetch(`${this.apiUrl}/api/sessions/${sessionId}/operations`);
+      if (response.ok) {
+        const ops = await response.json();
+        return ops;
+      }
+    } catch (error) {
+      console.log('API server not available, using mock operations');
     }
     return Promise.resolve(mockOperations[sessionId] || []);
   }
 
   async markSessionRead(sessionId: string): Promise<void> {
-    if (this.isElectron) {
-      return window.electronAPI.markSessionRead(sessionId);
-    }
     // Update mock data
     const session = mockSessions.find(s => s.sessionId === sessionId);
     if (session) {
@@ -155,10 +149,6 @@ class API {
   }
 
   async sendPrompt(sessionId: string, prompt: string): Promise<void> {
-    if (this.isElectron) {
-      return window.electronAPI.sendPrompt(sessionId, prompt);
-    }
-    
     console.log(`[API] Sending prompt to session ${sessionId}:`, prompt);
     
     // Try to send via API server
@@ -227,11 +217,24 @@ class API {
     }
   }
 
-  async undoOperation(operationId: string): Promise<void> {
-    if (this.isElectron) {
-      return window.electronAPI.undoOperation(operationId);
+  async forkSession(sessionId: string, initialPrompt?: string): Promise<{ success: boolean; newSessionId?: string; error?: string }> {
+    try {
+      const response = await fetch(`${this.apiUrl}/api/sessions/${sessionId}/fork`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initialPrompt })
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        return { success: false, error: err.error || 'Fork failed' };
+      }
+      const result = await response.json();
+      return { success: true, newSessionId: result.newSessionId };
+    } catch (e: any) {
+      return { success: false, error: e.message };
     }
-    
+  }
+  async undoOperation(operationId: string): Promise<void> {
     // Try to use ccundo via API server
     try {
       const response = await fetch(`${this.apiUrl}/api/undo/${operationId}`, {
@@ -246,6 +249,24 @@ class API {
     
     console.log('Undo operation:', operationId);
     return Promise.resolve();
+  }
+
+  async createSession(initialPrompt?: string, projectDir?: string): Promise<{ success: boolean; newSessionId?: string; error?: string }> {
+    try {
+      const response = await fetch(`${this.apiUrl}/api/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initialPrompt, projectDir })
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        return { success: false, error: err.error || 'Create session failed' };
+      }
+      const result = await response.json();
+      return { success: true, newSessionId: result.newSessionId };
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
   }
 }
 

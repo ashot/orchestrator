@@ -8,6 +8,7 @@ import { ipcMain, Notification } from 'electron';
 import { ClaudeSessionParser } from './claudeSessionParser';
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import { ClaudeRunner } from './claudeRunner';
 
 const execAsync = promisify(exec);
 
@@ -17,11 +18,13 @@ export class SessionWatcher {
   private claudeProjectsPath: string;
   private parser: ClaudeSessionParser;
   private activeSessions: Map<string, Session> = new Map();
+  private runner: ClaudeRunner;
 
   constructor() {
     this.db = new Database('main');
     this.claudeProjectsPath = path.join(os.homedir(), '.claude', 'projects');
     this.parser = new ClaudeSessionParser();
+    this.runner = new ClaudeRunner('acceptEdits');
   }
 
   async start() {
@@ -29,7 +32,16 @@ export class SessionWatcher {
     const sessions = await this.parser.getAllSessions();
     for (const session of sessions) {
       this.activeSessions.set(session.sessionId, session);
-      await this.db.addSession(session);
+      try {
+        await this.db.addSession(session);
+      } catch (e: any) {
+        // If conflict, try update instead
+        try {
+          await this.db.updateSession(session.sessionId, session);
+        } catch {
+          // ignore
+        }
+      }
     }
 
     if (!fs.existsSync(this.claudeProjectsPath)) {
@@ -74,7 +86,11 @@ export class SessionWatcher {
     
     if (session) {
       this.activeSessions.set(sessionId, session);
-      await this.db.addSession(session);
+      try {
+        await this.db.addSession(session);
+      } catch (e: any) {
+        try { await this.db.updateSession(sessionId, session); } catch {}
+      }
       
       const events = await this.parser.getSessionEvents(sessionId);
       for (const event of events) {
@@ -179,7 +195,20 @@ export class SessionWatcher {
     });
 
     ipcMain.handle('get-session-events', async (_, sessionId: string) => {
-      return await this.parser.getSessionEvents(sessionId);
+      // Primary: by session ID
+      const primary = await this.parser.getSessionEvents(sessionId);
+      if (primary && primary.length > 0) {
+        return primary;
+      }
+
+      // Fallback: aggregate all JSONL files under the same project directory
+      const session = this.activeSessions.get(sessionId);
+      if (session?.projectPath) {
+        const aggregated = await this.parser.getSessionEventsForProject(session.projectPath, sessionId);
+        return aggregated;
+      }
+
+      return [];
     });
 
     ipcMain.handle('mark-session-read', async (_, sessionId: string) => {
@@ -195,16 +224,75 @@ export class SessionWatcher {
     });
 
     ipcMain.handle('send-prompt', async (_, sessionId: string, prompt: string) => {
-      // Use Claude CLI to send prompt
       try {
-        const { stdout, stderr } = await execAsync(
-          `claude --resume "${sessionId}" "${prompt}"`,
-          { cwd: this.activeSessions.get(sessionId)?.projectPath }
-        );
-        console.log('Claude response:', stdout);
-        return { success: true, output: stdout };
-      } catch (error) {
+        const cwd = this.activeSessions.get(sessionId)?.projectPath;
+        const result = await this.runner.continueConversation(sessionId, prompt, { cwd });
+
+        // Optimistically record assistant response in DB (file watcher may also pick it up)
+        const assistantEvent: SessionEvent = {
+          _id: `${sessionId}_${Date.now()}_${Math.random()}`,
+          sessionId,
+          timestamp: Date.now(),
+          type: 'assistant',
+          content: result.output,
+        };
+        await this.db.addEvent(assistantEvent);
+        await this.db.updateSession(sessionId, { lastActivity: Date.now() });
+
+        return { success: true, output: result.output };
+      } catch (error: any) {
         console.error('Error sending prompt:', error);
+        return { success: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle('fork-session', async (_, sessionId: string, initialPrompt?: string) => {
+      try {
+        const baseSession = this.activeSessions.get(sessionId);
+        const cwd = baseSession?.projectPath;
+        const prompt = initialPrompt || 'Forking this session: please summarize the current state and next steps.';
+
+        const result = await this.runner.startNewConversation(prompt, { cwd });
+
+        // Create a new managed session entry
+        const newSession: Session = {
+          _id: result.sessionId,
+          sessionId: result.sessionId,
+          projectPath: baseSession?.projectPath || process.cwd(),
+          projectName: baseSession?.projectName || 'Project',
+          createdAt: Date.now(),
+          lastActivity: Date.now(),
+          isActive: false,
+          unreadCount: 0,
+          activeOn: undefined,
+          summary: baseSession?.summary || 'Forked session',
+          // Mark as web-managed by extending type (source optional)
+          // @ts-ignore
+          source: 'web',
+        } as any;
+        await this.db.addSession(newSession);
+
+        // Seed with the fork prompt and assistant reply
+        const userEvent: SessionEvent = {
+          _id: `${result.sessionId}_${Date.now()}_${Math.random()}`,
+          sessionId: result.sessionId,
+          timestamp: Date.now(),
+          type: 'user',
+          content: prompt,
+        };
+        const assistantEvent: SessionEvent = {
+          _id: `${result.sessionId}_${Date.now()}_${Math.random()}`,
+          sessionId: result.sessionId,
+          timestamp: Date.now(),
+          type: 'assistant',
+          content: result.output,
+        };
+        await this.db.addEvent(userEvent);
+        await this.db.addEvent(assistantEvent);
+
+        return { success: true, newSessionId: result.sessionId };
+      } catch (error: any) {
+        console.error('Error forking session:', error);
         return { success: false, error: error.message };
       }
     });

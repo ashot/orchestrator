@@ -44,18 +44,5 @@ export function useRealtimeUpdates() {
     };
   }, [loadSessions, selectSession, selectedSessionId]);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'electronAPI' in window) {
-      // Listen for session updates from main process
-      window.electronAPI.onSessionUpdate((session: any) => {
-        loadSessions();
-      });
-
-      // Listen for notifications
-      window.electronAPI.onNewNotification((notification: any) => {
-        // Could show in-app notification here
-        console.log('New notification:', notification);
-      });
-    }
-  }, [loadSessions]);
+  // All real-time updates are handled via SSE above in server-first mode
 }

@@ -9,6 +9,9 @@ export interface Session {
   unreadCount: number;
   activeOn?: string;
   summary?: string;
+  // Source indicates whether this session is managed by the web app
+  // or is discovered from terminal (Claude CLI) logs
+  source?: 'web' | 'terminal';
 }
 
 export interface SessionEvent {

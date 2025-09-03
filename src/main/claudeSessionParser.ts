@@ -43,12 +43,32 @@ export class ClaudeSessionParser {
         }
       }
       
+      // Deduplicate by sessionId (multiple JSONL files may exist for the same session when using non-interactive mode)
+      const byId = new Map<string, Session>();
+      for (const s of sessions) {
+        const existing = byId.get(s.sessionId);
+        if (!existing) {
+          byId.set(s.sessionId, s);
+        } else {
+          // Merge: keep earliest createdAt, latest lastActivity, sum unread, prefer non-empty summary
+          const merged: Session = {
+            ...existing,
+            createdAt: Math.min(existing.createdAt, s.createdAt),
+            lastActivity: Math.max(existing.lastActivity, s.lastActivity),
+            unreadCount: existing.unreadCount + s.unreadCount,
+            summary: existing.summary || s.summary,
+          };
+          byId.set(s.sessionId, merged);
+        }
+      }
+
+      const deduped = Array.from(byId.values());
       // Sort sessions by lastActivity (most recent first)
-      sessions.sort((a, b) => b.lastActivity - a.lastActivity);
+      deduped.sort((a, b) => b.lastActivity - a.lastActivity);
+      return deduped;
     } catch (error) {
       console.error('Error reading Claude sessions:', error);
     }
-
     return sessions;
   }
 
@@ -88,9 +108,27 @@ export class ClaudeSessionParser {
       const firstEntry = JSON.parse(lines[0]);
       const lastEntry = JSON.parse(lines[lines.length - 1]);
       
-      // Extract project info
-      const projectPath = path.dirname(filePath);
-      const projectName = path.basename(projectPath);
+      // Extract project info from the first entry if available
+      let projectPath = path.dirname(filePath);
+      let projectName = path.basename(projectPath);
+      
+      // Try to get actual project path from log entries
+      if (firstEntry.project_path) {
+        projectPath = firstEntry.project_path;
+        projectName = path.basename(firstEntry.project_path);
+      } else {
+        // Try to extract from session_id or other metadata
+        for (const line of lines.slice(0, 10)) {
+          try {
+            const entry = JSON.parse(line);
+            if (entry.project_path) {
+              projectPath = entry.project_path;
+              projectName = path.basename(entry.project_path);
+              break;
+            }
+          } catch {}
+        }
+      }
       
       // Get file stats as fallback for timestamps
       const stats = fs.statSync(filePath);
@@ -118,7 +156,8 @@ export class ClaudeSessionParser {
         isActive: this.isRecentActivity(lastEntry.timestamp || stats.mtime.toISOString()),
         unreadCount,
         activeOn: os.hostname(),
-        summary: this.extractSummary(lines)
+        summary: this.extractSummary(lines),
+        source: 'terminal',
       };
 
       return session;
@@ -145,7 +184,7 @@ export class ClaudeSessionParser {
             events.push(event);
           }
         } catch (error) {
-          console.error('Error parsing JSONL line:', error);
+          // ignore malformed lines
         }
       }
 
@@ -158,25 +197,70 @@ export class ClaudeSessionParser {
 
   async findSessionFileById(sessionId: string): Promise<string | null> {
     const files = await this.findSessionFiles(this.claudeProjectsPath);
-    
+
+    // 1) Filename heuristic
     for (const file of files) {
       if (file.includes(sessionId)) {
         return file;
       }
-      
-      // Also check file content for session ID
+    }
+
+    // 2) Quick content check (first few lines)
+    for (const file of files) {
       try {
-        const content = fs.readFileSync(file, 'utf-8');
-        const firstLine = content.split('\n')[0];
-        if (firstLine && firstLine.includes(sessionId)) {
+        const fd = fs.openSync(file, 'r');
+        const buf = Buffer.alloc(64 * 1024);
+        const bytes = fs.readSync(fd, buf, 0, buf.length, 0);
+        fs.closeSync(fd);
+        const chunk = buf.toString('utf-8', 0, bytes);
+        const lines = chunk.split('\n').slice(0, 50);
+        if (lines.some(l => l.includes(sessionId))) {
           return file;
         }
-      } catch (error) {
-        continue;
+      } catch {
+        // ignore
       }
     }
-    
+
     return null;
+  }
+
+  async getSessionEventsForProject(projectPath: string, overrideSessionId?: string): Promise<SessionEvent[]> {
+    try {
+      if (!fs.existsSync(projectPath)) return [];
+
+      const entries = fs.readdirSync(projectPath)
+        .filter(f => f.endsWith('.jsonl'))
+        .map(f => path.join(projectPath, f));
+
+      const events: SessionEvent[] = [];
+      for (const file of entries) {
+        try {
+          const content = fs.readFileSync(file, 'utf-8');
+          const lines = content.split('\n').filter(l => l.trim());
+          // Try to infer the real sessionId of this file
+          const fileSessionId = this.extractSessionId(file, lines[0] || '') || overrideSessionId;
+          for (const line of lines) {
+            try {
+              const entry = JSON.parse(line) as ClaudeLogEntry;
+              const event = this.convertToSessionEvent(entry, overrideSessionId || fileSessionId);
+              if (event) events.push(event);
+            } catch {
+              // ignore
+            }
+          }
+        } catch {
+          // ignore per-file errors
+        }
+      }
+
+      // Sort by timestamp asc
+      events.sort((a, b) => a.timestamp - b.timestamp);
+      return events;
+    } catch (error) {
+      console.error('Error reading project session events:', error);
+      return [];
+    }
   }
 
   private convertToSessionEvent(entry: any, sessionId: string): SessionEvent | null {

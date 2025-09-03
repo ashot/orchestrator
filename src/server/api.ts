@@ -7,18 +7,68 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs';
 import { ClaudeSessionParser } from '../main/claudeSessionParser';
+import { ClaudeRunner } from '../main/claudeRunner';
+import type { Session, SessionEvent } from '../shared/types';
 
 const app = express();
 const parser = new ClaudeSessionParser();
+const runner = new ClaudeRunner((process.env.CLAUDE_PERMISSION_MODE as any) || 'acceptEdits');
 const execAsync = promisify(exec);
 
 app.use(cors());
 app.use(express.json());
 
+// Simple request logger to trace incoming calls end-to-end
+app.use((req, res, next) => {
+  const start = Date.now();
+  const ua = req.get('user-agent') || '';
+  const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '';
+  console.log(`[REQ] ${req.method} ${req.originalUrl} ip=${ip} ua=${ua}`);
+  if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
+    try { console.log(`[REQ] Body: ${JSON.stringify(req.body)}`); } catch {}
+  }
+  res.on('finish', () => {
+    const ms = Date.now() - start;
+    console.log(`[RES] ${req.method} ${req.originalUrl} -> ${res.statusCode} in ${ms}ms`);
+  });
+  next();
+});
+
+// Health check: verifies CLI availability and reports config
+app.get('/api/health', async (req, res) => {
+  try {
+    let claudeFound = false;
+    let claudeVersion = '';
+    try {
+      const whichRes = await execAsync('which claude');
+      claudeFound = whichRes.stdout.trim().length > 0;
+    } catch {}
+    if (claudeFound) {
+      try {
+        const verRes = await execAsync('claude --version');
+        claudeVersion = verRes.stdout.trim();
+      } catch {}
+    }
+    const payload = {
+      status: 'ok',
+      claudeFound,
+      claudeVersion,
+      permissionMode: process.env.CLAUDE_PERMISSION_MODE || 'acceptEdits',
+      cwd: process.cwd(),
+    };
+    console.log(`[HEALTH] ${JSON.stringify(payload)}`);
+    res.json(payload);
+  } catch (error: any) {
+    console.error('[HEALTH] error:', error);
+    res.status(500).json({ status: 'error', message: error?.message || 'unknown' });
+  }
+});
+
 // Get all sessions
 app.get('/api/sessions', async (req, res) => {
   try {
     const sessions = await parser.getAllSessions();
+    console.log(`[SESSIONS] returning ${sessions.length} sessions`);
     res.json(sessions);
   } catch (error) {
     console.error('Error fetching sessions:', error);
@@ -29,11 +79,59 @@ app.get('/api/sessions', async (req, res) => {
 // Get session events
 app.get('/api/sessions/:sessionId/events', async (req, res) => {
   try {
-    const events = await parser.getSessionEvents(req.params.sessionId);
-    res.json(events);
+    const { sessionId } = req.params;
+    console.log(`[EVENTS] sessionId=${sessionId}`);
+    let events = await parser.getSessionEvents(sessionId);
+
+    if (!events || events.length === 0) {
+      // Fallback by project: find the session to get projectPath
+      const sessions = await parser.getAllSessions();
+      const match = sessions.find(s => s.sessionId === sessionId);
+      if (match?.projectPath) {
+        console.log(`[EVENTS] fallback by projectPath=${match.projectPath}`);
+        events = await parser.getSessionEventsForProject(match.projectPath, sessionId);
+      }
+    }
+    console.log(`[EVENTS] returning ${events?.length || 0} events for ${sessionId}`);
+    res.json(events || []);
   } catch (error) {
     console.error('Error fetching events:', error);
     res.status(500).json({ error: 'Failed to fetch events' });
+  }
+});
+
+// Derive operations from tool_use events (Edit/Write) for a session
+app.get('/api/sessions/:sessionId/operations', async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    console.log(`[OPS] sessionId=${sessionId}`);
+    let events = await parser.getSessionEvents(sessionId);
+    if (!events || events.length === 0) {
+      const sessions = await parser.getAllSessions();
+      const match = sessions.find(s => s.sessionId === sessionId);
+      if (match?.projectPath) {
+        console.log(`[OPS] fallback by projectPath=${match.projectPath}`);
+        events = await parser.getSessionEventsForProject(match.projectPath, sessionId);
+      }
+    }
+
+    const ops = (events || [])
+      .filter((e: any) => e.type === 'tool_use' && (e.toolName === 'Edit' || e.toolName === 'Write'))
+      .map((e: any) => ({
+        operationId: e.operationId || `${sessionId}_${e.timestamp}`,
+        sessionId,
+        timestamp: e.timestamp,
+        type: 'edit',
+        filePath: e.toolInput?.file_path || e.toolInput?.path || '',
+        oldContent: e.toolInput?.old_string,
+        newContent: e.toolInput?.new_string,
+      }));
+
+    console.log(`[OPS] returning ${ops.length} operations for ${sessionId}`);
+    res.json(ops);
+  } catch (error) {
+    console.error('Error fetching operations:', error);
+    res.status(500).json({ error: 'Failed to fetch operations' });
   }
 });
 
@@ -68,9 +166,8 @@ app.post('/api/sessions/:sessionId/prompt', async (req, res) => {
     return res.status(400).json({ error: 'Prompt is required' });
   }
   
-  console.log(`\n=== PROMPT REQUEST ===`);
-  console.log(`SessionId: ${sessionId}`);
-  console.log(`Prompt: ${prompt}`);
+  console.log(`\n=== PROMPT REQUEST sessionId=${sessionId} ===`);
+  console.log(`[PROMPT] Prompt: ${prompt}`);
   
   try {
     // Find the project path and actual session ID for this session
@@ -94,117 +191,38 @@ app.post('/api/sessions/:sessionId/prompt', async (req, res) => {
         actualSessionId = sessionFileName;
       }
       
-      console.log(`Session file: ${sessionFile}`);
-      console.log(`Project directory: ${projectDir}`);
-      console.log(`Actual session ID: ${actualSessionId}`);
+      console.log(`[PROMPT] sessionFile=${sessionFile}`);
+      console.log(`[PROMPT] derived projectDir=${projectDir}`);
+      console.log(`[PROMPT] actualSessionId=${actualSessionId}`);
       
       // Check if directory exists
       if (!fs.existsSync(projectDir)) {
-        console.log(`Warning: Project directory ${projectDir} does not exist, using current directory`);
+        console.log(`[PROMPT] Warning: Project directory ${projectDir} does not exist, using current directory`);
         projectDir = process.cwd();
         hasValidSession = false;
       } else {
         hasValidSession = true;
       }
     } else {
-      console.log(`No session file found for ${sessionId}`);
+      console.log(`[PROMPT] No session file found for ${sessionId}`);
     }
     
-    // Escape the prompt for shell
-    const escapedPrompt = prompt.replace(/'/g, "'\\''");
-    
-    // Build commands based on whether we have a valid session
-    const commands = [];
-    
-    if (hasValidSession && actualSessionId) {
-      // ALWAYS use --resume with the specific session ID to avoid creating new sessions
-      // Use echo to pipe input to avoid TTY issues
-      commands.push(`cd '${projectDir}' && echo '${escapedPrompt}' | claude --resume ${actualSessionId}`);
-      
-      // Alternative: try with -p flag and --resume
-      commands.push(`cd '${projectDir}' && claude --resume ${actualSessionId} -p '${escapedPrompt}'`);
-    }
-    
-    // Only create a new session as absolute last resort
-    if (hasValidSession) {
-      commands.push(`cd '${projectDir}' && claude -p '${escapedPrompt}'`);
-    } else {
-      // If no valid session/directory, just create new in current dir
-      commands.push(`claude -p '${escapedPrompt}'`);
-    }
-    
-    let success = false;
-    let response = '';
-    let method = '';
-    
-    for (let i = 0; i < commands.length; i++) {
-      const cmd = commands[i];
-      try {
-        console.log(`Trying [${i+1}/${commands.length}]: ${cmd}`);
-        
-        const { stdout, stderr } = await execAsync(cmd, {
-          encoding: 'utf8',
-          timeout: 60000, // 60 second timeout
-          maxBuffer: 10 * 1024 * 1024,
-          env: {
-            ...process.env,
-            TERM: 'dumb'
-          }
-        });
-        
-        if (stdout) {
-          console.log('Success! Got response');
-          response = stdout;
-          success = true;
-          
-          // Determine which method worked
-          if (cmd.includes('--resume')) {
-            method = 'resume-session';
-            console.log(`Successfully resumed session ${actualSessionId}`);
-          } else if (cmd.includes('--continue')) {
-            method = 'continue-session';
-            console.log(`WARNING: Used --continue which may create new session`);
-          } else {
-            method = 'new-session';
-            console.log(`Created new session (fallback)`);
-          }
-          
-          break;
-        }
-      } catch (error: any) {
-        console.log(`Failed: ${error.message}`);
-        
-        // If resume fails with "session not found", skip to fallback
-        if (error.message.includes('session') && error.message.includes('not found')) {
-          console.log('Session not found, will create new session');
-        }
-        continue;
-      }
-    }
-    
-    if (success) {
-      console.log(`Response length: ${response.length}`);
-      console.log(`Method used: ${method}`);
-      
-      // After successful response, check if a new session was created
-      if (method === 'new-session') {
-        console.log('New session was created - refreshing session list');
-        // The file watcher will pick up the new session file
-      }
-      
-      res.json({ 
-        success: true,
-        method,
-        sessionId: actualSessionId,
-        response,
-        message: 'Prompt sent successfully'
-      });
-    } else {
-      throw new Error('All methods failed to get a response from Claude');
-    }
+    // Use the stream-json runner (like ccagent) to resume the session
+    console.log(`[PROMPT] calling runner.continueConversation cwd=${hasValidSession ? projectDir : process.cwd()} permission=${process.env.CLAUDE_PERMISSION_MODE || 'acceptEdits'}`);
+    const result = await runner.continueConversation(actualSessionId, prompt, { cwd: hasValidSession ? projectDir : process.cwd() });
+    console.log(`[PROMPT] result sessionId=${result.sessionId} outputLen=${(result.output||'').length}`);
+
+    // Let file watcher/SSE notify clients; also return response to caller
+    res.json({
+      success: true,
+      method: 'resume-session',
+      sessionId: actualSessionId,
+      response: result.output,
+      message: 'Prompt sent successfully',
+    });
     
   } catch (error: any) {
-    console.error('Error:', error.message);
+    console.error('[PROMPT] Error:', error?.message || error);
     res.status(500).json({ 
       error: 'Failed to send prompt',
       details: error.message,
@@ -213,11 +231,71 @@ app.post('/api/sessions/:sessionId/prompt', async (req, res) => {
   }
 });
 
+// Fork a terminal session into a managed (web) session
+app.post('/api/sessions/:sessionId/fork', async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    const { initialPrompt } = req.body || {};
+    console.log(`\n=== FORK REQUEST sessionId=${sessionId} ===`);
+    console.log(`[FORK] initialPrompt: ${initialPrompt || ''}`);
+
+    const sessions = await parser.getAllSessions();
+    const base = sessions.find(s => s.sessionId === sessionId);
+    if (!base) {
+      console.log(`[FORK] base session not found: ${sessionId}`);
+      return res.status(404).json({ error: 'Base session not found' });
+    }
+    console.log(`[FORK] base found projectPath=${base.projectPath} projectName=${base.projectName}`);
+
+    // Attempt to derive original project directory from sanitized name (best-effort)
+    let cwd = process.cwd();
+    try {
+      const sessionFile = await parser.findSessionFileById(sessionId);
+      if (sessionFile) {
+        const projectPath = path.dirname(sessionFile);
+        const projectName = path.basename(projectPath);
+        const candidate = '/' + projectName.slice(1).replace(/-/g, '/');
+        if (fs.existsSync(candidate)) {
+          cwd = candidate;
+        }
+        console.log(`[FORK] sessionFile=${sessionFile} candidateDir=${candidate} usingCwd=${cwd}`);
+      }
+    } catch {}
+
+    const prompt: string = initialPrompt || 'Forking this session: please summarize the current state and next steps.';
+    console.log(`[FORK] calling runner.startNewConversation cwd=${cwd} permission=${process.env.CLAUDE_PERMISSION_MODE || 'acceptEdits'}`);
+    const result = await runner.startNewConversation(prompt, { cwd });
+    console.log(`[FORK] newSessionId=${result.sessionId} outputLen=${(result.output||'').length}`);
+
+    res.json({ success: true, newSessionId: result.sessionId });
+  } catch (error: any) {
+    console.error('[FORK] Error:', error?.message || error);
+    res.status(500).json({ error: error.message || 'Failed to fork session' });
+  }
+});
+
+// Create a new managed session directly
+app.post('/api/sessions', async (req, res) => {
+  try {
+    const { initialPrompt, projectDir } = req.body || {};
+    const cwd = projectDir && fs.existsSync(projectDir) ? projectDir : process.cwd();
+    const prompt = initialPrompt || 'New managed session: briefly introduce yourself and wait for further instructions.';
+    const result = await runner.startNewConversation(prompt, { cwd });
+    res.json({ success: true, newSessionId: result.sessionId });
+  } catch (error: any) {
+    console.error('Error creating session:', error);
+    res.status(500).json({ error: error.message || 'Failed to create session' });
+  }
+});
+
 // WebSocket support for live updates
 const clients = new Set<any>();
 
 // SSE endpoint for live updates
 app.get('/api/live', (req, res) => {
+  const ua = req.get('user-agent') || '';
+  const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '';
+  console.log(`[SSE] client connected ip=${ip} ua=${ua}`);
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
@@ -228,6 +306,7 @@ app.get('/api/live', (req, res) => {
   clients.add(res);
   
   req.on('close', () => {
+    console.log(`[SSE] client disconnected ip=${ip}`);
     clients.delete(res);
   });
 });
@@ -244,6 +323,7 @@ const PORT = process.env.PORT || 3001;
 export function startApiServer() {
   app.listen(PORT, () => {
     console.log(`API server running on http://localhost:${PORT}`);
+    console.log(`Permission mode: ${process.env.CLAUDE_PERMISSION_MODE || 'acceptEdits'}`);
     
     // Set up file watcher for Claude sessions
     const claudePath = path.join(os.homedir(), '.claude', 'projects');
@@ -256,11 +336,11 @@ export function startApiServer() {
     
     watcher
       .on('add', (filePath) => {
-        console.log(`File added: ${filePath}`);
+        console.log(`[WATCH] added ${filePath}`);
         broadcastUpdate('file_added', { path: filePath });
       })
       .on('change', (filePath) => {
-        console.log(`File changed: ${filePath}`);
+        console.log(`[WATCH] changed ${filePath}`);
         broadcastUpdate('file_changed', { path: filePath });
         // Reload sessions when a session file changes
         if (filePath.endsWith('.jsonl')) {
@@ -270,7 +350,7 @@ export function startApiServer() {
         }
       })
       .on('unlink', (filePath) => {
-        console.log(`File removed: ${filePath}`);
+        console.log(`[WATCH] removed ${filePath}`);
         broadcastUpdate('file_removed', { path: filePath });
       });
     

@@ -96,6 +96,11 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .message-header {
   font-size: 12px;
   font-weight: 600;
@@ -115,8 +120,66 @@
   padding: 12px;
   background: #2a2d2e;
   border-radius: 8px;
-  white-space: pre-wrap;
   word-wrap: break-word;
+  line-height: 1.5;
+}
+
+.message-content p {
+  margin: 0 0 0.5em 0;
+}
+
+.message-content p:last-child {
+  margin-bottom: 0;
+}
+
+.message-content ul, .message-content ol {
+  margin: 0.5em 0;
+  padding-left: 2em;
+}
+
+.message-content h1, .message-content h2, .message-content h3,
+.message-content h4, .message-content h5, .message-content h6 {
+  margin: 1em 0 0.5em 0;
+  font-weight: 600;
+}
+
+.message-content h1:first-child, .message-content h2:first-child,
+.message-content h3:first-child, .message-content h4:first-child,
+.message-content h5:first-child, .message-content h6:first-child {
+  margin-top: 0;
+}
+
+.code-block {
+  position: relative;
+  background: #1e1e1e;
+  border-radius: 4px;
+  margin: 0.5em 0;
+  overflow: hidden;
+}
+
+.code-language {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #999;
+  font-size: 11px;
+  border-bottom-left-radius: 4px;
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+}
+
+.inline-code {
+  background: #1e1e1e;
+  padding: 2px 4px;
+  border-radius: 3px;
+  font-family: 'SF Mono', Monaco, 'Courier New', monospace;
+  font-size: 0.9em;
 }
 
 .user-message .message-content {
@@ -124,27 +187,55 @@
   margin-left: 48px;
 }
 
-.tool-message {
-  padding: 8px;
+.tool-container {
+  margin: 8px 0;
+}
+
+.tool-call {
   background: #1e1e1e;
   border: 1px solid #3c3c3c;
   border-radius: 4px;
+  overflow: hidden;
 }
 
 .tool-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.2s;
+}
+
+.tool-header:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tool-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tool-expand-icon {
+  font-size: 10px;
+  color: #808080;
+  transition: transform 0.2s;
 }
 
 .tool-name {
-  padding: 2px 8px;
-  background: #d73a49;
-  color: white;
-  border-radius: 3px;
-  font-size: 11px;
+  color: #4ec9b0;
+  font-size: 12px;
   font-weight: 600;
+  font-family: 'SF Mono', Monaco, 'Courier New', monospace;
+}
+
+.tool-spinner {
+  display: inline-block;
+  animation: spin 1s linear infinite;
+  color: #007acc;
+  font-size: 14px;
 }
 
 .undo-btn {
@@ -162,7 +253,111 @@
 }
 
 .tool-content {
-  font-size: 13px;
+  font-size: 12px;
+  padding: 12px 12px 12px 32px;
+  border-top: 1px solid #2a2d2e;
+}
+
+.tool-description {
+  color: #808080;
+  font-size: 11px;
+  font-weight: normal;
+  margin-left: 8px;
+}
+
+.bash-command {
+  background: #1e1e1e;
+  padding: 12px;
+  border-radius: 4px;
+}
+
+.bash-label {
+  color: #808080;
+  font-size: 11px;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+}
+
+.bash-code {
+  display: block;
+  font-family: 'SF Mono', Monaco, 'Courier New', monospace;
+  color: #4ec9b0;
+  background: #0e0e0e;
+  padding: 8px;
+  border-radius: 3px;
+  margin: 4px 0;
+  word-break: break-all;
+}
+
+.bash-description {
+  color: #999;
+  font-size: 11px;
+  margin-top: 8px;
+  font-style: italic;
+}
+
+.file-meta {
+  color: #808080;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.search-operation {
+  padding: 8px;
+}
+
+.search-pattern, .search-path, .search-glob {
+  margin: 4px 0;
+  font-size: 12px;
+}
+
+.search-pattern code {
+  background: #0e0e0e;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: #4ec9b0;
+  font-family: 'SF Mono', Monaco, 'Courier New', monospace;
+}
+
+.tool-params {
+  padding: 8px;
+}
+
+.tool-param {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0;
+  font-size: 12px;
+}
+
+.param-key {
+  color: #808080;
+  min-width: 100px;
+}
+
+.param-value {
+  color: #d4d4d4;
+  word-break: break-word;
+}
+
+.tool-simple-input {
+  padding: 8px;
+  color: #d4d4d4;
+  font-family: 'SF Mono', Monaco, 'Courier New', monospace;
+}
+
+.tool-output-scrollable {
+  max-height: 400px;
+  overflow-y: auto;
+  background: #0e0e0e;
+  border-radius: 4px;
+  padding: 8px;
+}
+
+.tool-output-scrollable pre {
+  margin: 0;
+  background: transparent;
+  padding: 0;
 }
 
 .file-operation {
@@ -196,13 +391,6 @@
   margin: 2px 0;
 }
 
-.bash-command {
-  background: #1e1e1e;
-  padding: 8px;
-  border-radius: 4px;
-  font-family: 'Courier New', monospace;
-  color: #d4d4d4;
-}
 
 .file-content, pre {
   background: #1e1e1e;
@@ -213,16 +401,29 @@
   overflow-x: auto;
 }
 
+.tool-result-inline {
+  border-top: 1px solid #2a2d2e;
+  background: rgba(128, 128, 128, 0.05);
+}
+
+.tool-result-inline .tool-result-content {
+  padding: 12px 12px 12px 32px;
+  font-size: 12px;
+  color: #999;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
 .tool-result {
   margin-left: 24px;
   opacity: 0.9;
 }
 
-.tool-result-content {
-  padding: 8px;
-  background: #1e1e1e;
-  border-left: 2px solid #3c3c3c;
-  font-size: 12px;
+.tool-result-content pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font-family: 'SF Mono', Monaco, 'Courier New', monospace;
 }
 
 .prompt-input-container {
@@ -270,4 +471,151 @@
 .send-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* Tool output formatting */
+.tool-output-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-output-item {
+  padding: 4px 0;
+  border-bottom: 1px solid #2a2d2e;
+}
+
+.tool-output-item:last-child {
+  border-bottom: none;
+}
+
+.tool-error {
+  color: #f48771;
+  padding: 8px;
+  background: rgba(244, 135, 113, 0.1);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.file-operation-result {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px;
+  background: #1e1e1e;
+  border-radius: 4px;
+}
+
+.file-operation-result .success {
+  color: #4ec9b0;
+}
+
+.file-operation-result .error {
+  color: #f48771;
+}
+
+.tool-output-props {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.prop-row {
+  display: flex;
+  gap: 8px;
+}
+
+.prop-key {
+  color: #808080;
+  min-width: 100px;
+  font-size: 11px;
+}
+
+.prop-value {
+  color: #d4d4d4;
+  font-size: 11px;
+  word-break: break-word;
+}
+
+.tool-output-details {
+  background: #0e0e0e;
+  border-radius: 4px;
+  padding: 8px;
+  margin-top: 8px;
+}
+
+.tool-output-details summary {
+  cursor: pointer;
+  color: #808080;
+  font-size: 11px;
+  user-select: none;
+  padding: 4px;
+}
+
+.tool-output-details pre {
+  margin-top: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+/* Image rendering */
+.tool-image-output {
+  max-width: 100%;
+  border-radius: 4px;
+  margin: 8px 0;
+}
+
+.tool-image-output img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  display: block;
+}
+
+/* Todo list formatting */
+.todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+.todo-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 4px 0;
+}
+
+.todo-status {
+  font-size: 14px;
+  width: 20px;
+  text-align: center;
+}
+
+.todo-status-completed {
+  color: #4ec9b0;
+}
+
+.todo-status-in_progress {
+  color: #007acc;
+  animation: spin 2s linear infinite;
+}
+
+.todo-status-pending {
+  color: #808080;
+}
+
+.todo-content {
+  flex: 1;
+  color: #d4d4d4;
+}
+
+.tool-success-message {
+  color: #4ec9b0;
+  font-size: 12px;
+  padding: 8px;
+  background: rgba(78, 201, 176, 0.1);
+  border-radius: 4px;
 }
