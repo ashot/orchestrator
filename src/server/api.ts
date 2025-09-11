@@ -263,9 +263,10 @@ app.post('/api/sessions/:sessionId/fork', async (req, res) => {
     } catch {}
 
     const prompt: string = initialPrompt || 'Forking this session: please summarize the current state and next steps.';
-    console.log(`[FORK] calling runner.startNewConversation cwd=${cwd} permission=${process.env.CLAUDE_PERMISSION_MODE || 'acceptEdits'}`);
-    const result = await runner.startNewConversation(prompt, { cwd });
-    console.log(`[FORK] newSessionId=${result.sessionId} outputLen=${(result.output||'').length}`);
+    console.log(`[FORK] calling runner.continueConversation with sessionId=${sessionId} cwd=${cwd} permission=${process.env.CLAUDE_PERMISSION_MODE || 'acceptEdits'}`);
+    // Use continueConversation to preserve context from the original session
+    const result = await runner.continueConversation(sessionId, prompt, { cwd });
+    console.log(`[FORK] continued sessionId=${result.sessionId} outputLen=${(result.output||'').length}`);
 
     // Broadcast that sessions have been updated so UI refreshes
     parser.getAllSessions().then(sessions => {
