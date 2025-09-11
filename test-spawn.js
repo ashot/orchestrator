@@ -17,7 +17,7 @@ async function test1_echo() {
 async function test2_claude_version() {
   console.log('\n=== Test 2: Claude --version ===');
   try {
-    const { stdout } = await execFileAsync('/Users/ashot/.bun/bin/claude', ['--version']);
+    const { stdout } = await execFileAsync('/opt/homebrew/bin/claude', ['--version']);
     console.log('Success:', stdout);
   } catch (e) {
     console.error('Failed:', e.message);
@@ -27,7 +27,7 @@ async function test2_claude_version() {
 async function test3_claude_help() {
   console.log('\n=== Test 3: Claude --help (first 5 lines) ===');
   try {
-    const { stdout } = await execAsync('/Users/ashot/.bun/bin/claude --help | head -5');
+    const { stdout } = await execAsync('/opt/homebrew/bin/claude --help | head -5');
     console.log('Success:', stdout);
   } catch (e) {
     console.error('Failed:', e.message);
@@ -36,7 +36,7 @@ async function test3_claude_help() {
 
 async function test4_claude_simple() {
   console.log('\n=== Test 4: Claude with --print (5 second timeout) ===');
-  const child = spawn('/Users/ashot/.bun/bin/claude', ['--print', 'just say hi']);
+  const child = spawn('/opt/homebrew/bin/claude', ['--print', 'just say hi']);
   
   let output = '';
   let error = '';
@@ -81,7 +81,7 @@ async function test5_claude_with_flags() {
   
   console.log('Command: claude', args.join(' '));
   
-  const child = spawn('/Users/ashot/.bun/bin/claude', args);
+  const child = spawn('/opt/homebrew/bin/claude', args);
   
   let output = '';
   let error = '';

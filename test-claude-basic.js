@@ -2,7 +2,7 @@ import { spawn } from 'child_process';
 
 console.log('Testing claude --version...');
 
-const child = spawn('/Users/ashot/.bun/bin/claude', ['--version']);
+const child = spawn('/opt/homebrew/bin/claude', ['--version']);
 
 child.stdout.on('data', (data) => {
   console.log('Got stdout:', data.toString());

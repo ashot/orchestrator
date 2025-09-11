@@ -3,8 +3,8 @@ import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 
-const CLAUDE_BIN = process.env.CLAUDE_BIN || '/Users/ashot/.bun/bin/claude'
-const PATH = `${process.env.PATH || ''}:/Users/ashot/.bun/bin`
+const CLAUDE_BIN = process.env.CLAUDE_BIN || '/opt/homebrew/bin/claude'
+const PATH = `${process.env.PATH || ''}:/opt/homebrew/bin`
 
 function section(title) {
   console.log(`\n=== ${title} ===`)
@@ -46,4 +46,3 @@ async function runClaude(args, timeoutMs = 20000) {
     process.exitCode = 1
   }
 })()
-

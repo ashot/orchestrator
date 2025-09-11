@@ -2,7 +2,7 @@ import { spawn } from 'child_process';
 
 console.log('Testing claude with stdin input...');
 
-const child = spawn('/Users/ashot/.bun/bin/claude', [
+const child = spawn('/opt/homebrew/bin/claude', [
   '--permission-mode', 'acceptEdits',
   '--output-format', 'stream-json',
   '-p', 'test'

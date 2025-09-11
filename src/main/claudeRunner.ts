@@ -77,7 +77,7 @@ export class ClaudeRunner {
 
   private async executeClaude(args: string[], options?: ClaudeOptions): Promise<ConversationResult> {
     // Use full path to claude CLI to ensure it's found
-    const claudePath = '/Users/ashot/.bun/bin/claude';
+    const claudePath = '/opt/homebrew/bin/claude';
     console.log(`[CLAUDE_RUNNER] Executing: ${claudePath} with args:`, args);
     console.log(`[CLAUDE_RUNNER] Working directory: ${options?.cwd || 'default'}`);
     
@@ -88,7 +88,7 @@ export class ClaudeRunner {
           ...process.env,
           TERM: 'dumb',
           FORCE_COLOR: '0',
-          PATH: process.env.PATH + ':/Users/ashot/.bun/bin',
+          PATH: process.env.PATH + ':/opt/homebrew/bin',
           ...(options?.env || {}),
         },
         stdio: ['pipe', 'pipe', 'pipe'],

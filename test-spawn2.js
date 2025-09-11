@@ -14,7 +14,7 @@ async function test_without_print() {
   
   console.log('Command: claude', args.join(' '));
   
-  const child = spawn('/Users/ashot/.bun/bin/claude', args);
+  const child = spawn('/opt/homebrew/bin/claude', args);
   
   let output = '';
   let error = '';
